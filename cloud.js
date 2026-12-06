@@ -18,7 +18,7 @@ const cloud = (() => {
     const response = await fetch(project + path, {method, headers, signal, body:JSON.stringify(body)});
     const data = await response.text();
     const decoded = data ? JSON.parse(data) : null;
-    if (!response.ok) throw Object.assign(new Error(decoded?.msg || decoded?.message || "تعذّر إكمال الطلب."),{status:response.status});
+    if (!response.ok) throw Object.assign(new Error(decoded?.msg || decoded?.message || decoded?.error_description || "تعذّر إكمال الطلب."),{status:response.status,code:decoded?.error_code || decoded?.code});
     return decoded;
   }
   async function access() {

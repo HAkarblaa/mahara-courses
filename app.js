@@ -50,7 +50,11 @@ async function action(control, run) {
   if (status) status.textContent = "";
   try { await run(); }
   catch (error) {
-    if (status) status.textContent = error.name === "TimeoutError" ? "تأخر الاتصال. جرّب مرة ثانية." : "تعذّر إكمال الطلب. تأكد من البيانات والاتصال وإعدادات المشروع.";
+    if (status) status.textContent = error.name === "TimeoutError"
+      ? "تأخر الاتصال. جرّب مرة ثانية."
+      : error.status
+        ? `تعذّر إكمال الطلب (${error.code || error.status}): ${error.message}`
+        : "تعذّر الاتصال بخدمة التسجيل. تأكد من الإنترنت وأعد المحاولة.";
   } finally { control.disabled = false; }
 }
 const feedback = '<p id="cloud-status" class="muted" role="status"></p>';
@@ -231,7 +235,14 @@ function renderLogin(page) {
       if (signup) {
         if (password !== confirm) {app.querySelector("#cloud-status").textContent = "كلمتا المرور غير متطابقتين.";return;}
         metadata.username = metadata.username.trim().toLowerCase();
-        metadata.phone = metadata.phone.trim();
+        metadata.phone = metadata.phone.trim()
+          .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x660))
+          .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x6f0))
+          .replace(/[\s()-]/g,"");
+        if (!/^[+]?[0-9]{8,15}$/.test(metadata.phone)) {
+          app.querySelector("#cloud-status").textContent = "اكتب رقم هاتف من 8 إلى 15 رقماً.";
+          return;
+        }
         if (!usernamePattern.test(metadata.username)) {
           app.querySelector("#cloud-status").textContent = "المعرّف من 3 إلى 30 حرفاً إنجليزياً أو رقماً أو أحد الرموز . _ -";
           return;
