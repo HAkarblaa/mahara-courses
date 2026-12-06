@@ -1,11 +1,16 @@
 "use strict";
 
-const materialTypes = {text:"كتابة",video:"فيديو",audio:"صوت",image:"صورة",file:"ملف PDF"};
+const materialTypes = {text:"كتابة",video:"فيديو",audio:"صوت",image:"صورة",file:"ملف"};
 const materialExtensions = {
   video:{"video/mp4":"mp4","video/webm":"webm"},
   audio:{"audio/mpeg":"mp3","audio/wav":"wav","audio/ogg":"ogg","audio/mp4":"m4a"},
   image:{"image/jpeg":"jpg","image/png":"png","image/webp":"webp"},
-  file:{"application/pdf":"pdf"}
+  file:{
+    "application/pdf":"pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document":"docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"xlsx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation":"pptx"
+  }
 };
 const joinStates = {pending:"بانتظار المراجعة",approved:"مقبول",rejected:"مرفوض"};
 const priceLabel = value => value ? new Intl.NumberFormat("en-IQ").format(value)+" د.ع" : "مجانية";
@@ -76,11 +81,13 @@ async function showCourse(view,id) {
       copy.style.whiteSpace = "pre-wrap";
       copy.textContent = item.content;
       card.append(copy);
+      addMaterialInteractions(card,item.id);
       continue;
     }
     const load = document.createElement("button");
     load.textContent = "افتح المادة";
     card.append(load);
+    const reactions = addMaterialInteractions(card,item.id);
     load.onclick = () => action(load,async () => {
       const url = await cloud.signMaterial(item.object_path);
       if (item.kind === "file") {
@@ -88,15 +95,15 @@ async function showCourse(view,id) {
         link.href = url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        link.textContent = "فتح ملف PDF";
-        card.append(link);
+        link.textContent = "فتح الملف";
+        reactions.before(link);
       } else {
         const media = document.createElement(item.kind === "image" ? "img" : item.kind);
         media.src = url;
         media.style.maxWidth = "100%";
         if (item.kind === "image") media.alt = item.title;
         else media.controls = true;
-        card.append(media);
+        reactions.before(media);
       }
       load.remove();
     });
@@ -227,4 +234,71 @@ async function showCourseMemberships(view) {
   } catch {
     if (view.isConnected) view.textContent = "تعذّر تحميل طلبات الانضمام.";
   }
+}
+
+function addMaterialInteractions(card,itemId) {
+  const panel = document.createElement("details");
+  panel.className = "material-reactions";
+  panel.innerHTML = '<summary>التعليقات والإعجاب</summary><div class="material-thread"></div>';
+  card.append(panel);
+  const thread = panel.querySelector(".material-thread");
+
+  async function load() {
+    const [comments,likes,ownLike] = await Promise.all([
+      cloud.rest("mahara_item_comments?item_id=eq."+itemId+"&order=created_at.desc,id.desc&limit=50"),
+      cloud.rest("mahara_item_likes?select=author_id&item_id=eq."+itemId+"&limit=1000"),
+      cloud.rest("mahara_item_likes?select=item_id&item_id=eq."+itemId+"&author_id=eq."+cloud.id)
+    ]);
+    const liked = ownLike.length > 0;
+    thread.innerHTML = `<div class="actions"><button id="reaction-toggle" type="button" class="ghost" aria-pressed="${liked}">${liked?"إلغاء الإعجاب":"إعجاب"} · ${likes.length === 1000 ? "1000+" : likes.length}</button></div>
+      <form class="material-comment-form"><label>اكتب تعليق<textarea name="body" maxlength="1000" required></textarea></label><button>إرسال التعليق</button></form>
+      <p class="muted" role="status"></p><div class="material-comments"></div>`;
+    const status = thread.querySelector('[role="status"]');
+    const list = thread.querySelector(".material-comments");
+    async function submit(control, operation) {
+      control.disabled = true;
+      status.textContent = "";
+      try { await operation(); await load(); }
+      catch { status.textContent = "تعذّر حفظ التفاعل. حدّث الصفحة وجرّب مرة ثانية."; }
+      finally { control.disabled = false; }
+    }
+    const toggle = thread.querySelector("#reaction-toggle");
+    toggle.removeAttribute("id");
+    toggle.onclick = () => submit(toggle, () => liked
+      ? cloud.rest("mahara_item_likes?item_id=eq."+itemId+"&author_id=eq."+cloud.id,{method:"DELETE"})
+      : cloud.rest("mahara_item_likes",{method:"POST",body:{item_id:itemId}}));
+    const form = thread.querySelector("form");
+    form.onsubmit = event => {
+      event.preventDefault();
+      const body = new FormData(form).get("body").trim();
+      if (!body) {status.textContent = "اكتب تعليقك أولاً.";return;}
+      void submit(form.querySelector("button"), () =>
+        cloud.rest("mahara_item_comments",{method:"POST",body:{item_id:itemId,body}}));
+    };
+    if (!comments.length) list.textContent = "بعد ماكو تعليقات.";
+    for (const comment of comments) {
+      const entry = document.createElement("article");
+      entry.className = "card";
+      entry.innerHTML = `<strong>${escapeHtml(comment.author_name)}</strong><p style="white-space:pre-wrap">${escapeHtml(comment.body)}</p>`;
+      if (comment.author_id === cloud.id || admin) {
+        const remove = document.createElement("button");
+        remove.className = "ghost";
+        remove.textContent = "حذف التعليق";
+        remove.onclick = () => {
+          if (window.confirm("تحذف هذا التعليق؟")) void submit(remove, () =>
+            cloud.rest("mahara_item_comments?id=eq."+comment.id,{method:"DELETE"}));
+        };
+        entry.append(remove);
+      }
+      list.append(entry);
+    }
+  }
+
+  panel.ontoggle = async () => {
+    if (!panel.open) return;
+    thread.textContent = "جاري تحميل التعليقات…";
+    try { await load(); }
+    catch { thread.textContent = "تعذّر تحميل التفاعلات. تأكد من تطبيق تحديث Supabase."; }
+  };
+  return panel;
 }
