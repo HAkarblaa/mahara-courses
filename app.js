@@ -199,11 +199,26 @@ function render() {
   drawIcons(app);
 }
 
+const provinces = [
+  "بغداد", "البصرة", "نينوى", "أربيل", "السليمانية", "دهوك", "كركوك",
+  "الأنبار", "صلاح الدين", "ديالى", "واسط", "بابل", "كربلاء", "النجف",
+  "القادسية", "المثنى", "ذي قار", "ميسان", "حلبجة"
+];
+const usernamePattern = /^[a-z0-9._-]{3,30}$/;
+const aliasDomain = "@mahara-login.example.com";
+function loginAlias(username) {
+  const encoded = Array.from(username, char => char.charCodeAt(0).toString(16).padStart(2,"0")).join("");
+  return "u"+encoded+aliasDomain;
+}
+
 function renderLogin(page) {
   const signup = page === "signup";
   const heading = signup ? "إنشاء حساب" : "تسجيل الدخول";
-  const fields = signup ? '<label>الاسم الكامل<input name="name" maxlength="120" required></label><label>المعرّف<input name="username" pattern="[a-zA-Z0-9_]{3,30}" required></label><label>الهاتف<input name="phone" type="tel" pattern="[+]?[0-9]{8,15}" required></label><label>المحافظة<input name="province" maxlength="80" required></label><label>العنوان<input name="address" maxlength="300" required></label>' : "";
-  app.innerHTML = `<div class="login-head"><img src="assets/logo.webp" alt=""><h1>مهارة</h1></div><form class="panel login-form"><h2>${heading}</h2>${fields}<label>البريد الإلكتروني<input name="email" type="email" required autocomplete="email"></label><label class="password">كلمة المرور<input name="password" type="password" required minlength="8" autocomplete="${signup?"new-password":"current-password"}"><button type="button" id="reveal">إظهار</button></label>${signup?'<label>تأكيد كلمة المرور<input name="confirm" type="password" required autocomplete="new-password"></label>':""}<button class="full">${heading}</button><div class="actions">${button(signup?"login":"signup",signup?"تسجيل الدخول":"إنشاء حساب","ghost")}${button("home","دخول كضيف","ghost")}</div>${feedback}</form>`;
+  const fields = signup ? `<label>الاسم الكامل<input name="name" maxlength="120" required></label><label>المعرّف<input name="username" minlength="3" maxlength="30" dir="ltr" autocomplete="username" required><small>أحرف إنجليزية وأرقام ورموز مثل . و _ و -</small></label><label>الهاتف<input name="phone" type="tel" required></label><label>المحافظة<select name="province" required><option value="" disabled selected>اختر المحافظة</option>${provinces.map(name=>`<option>${name}</option>`).join("")}</select></label><label>العنوان<input name="address" maxlength="300" required></label>` : "";
+  const identity = signup
+    ? '<label>البريد الإلكتروني (اختياري)<input name="email" type="email" autocomplete="email"></label>'
+    : '<label>البريد الإلكتروني أو المعرّف<input name="identity" autocomplete="username" required></label>';
+  app.innerHTML = `<div class="login-head"><img src="assets/logo.webp" alt=""><h1>مهارة</h1></div><form class="panel login-form"><h2>${heading}</h2>${fields}${identity}<label class="password">كلمة المرور<input name="password" type="password" required minlength="8" autocomplete="${signup?"new-password":"current-password"}"><button type="button" id="reveal">إظهار</button></label>${signup?'<label>تأكيد كلمة المرور<input name="confirm" type="password" required autocomplete="new-password"></label>':""}<button class="full">${heading}</button><div class="actions">${button(signup?"login":"signup",signup?"تسجيل الدخول":"إنشاء حساب","ghost")}${button("home","دخول كضيف","ghost")}</div>${feedback}</form>`;
   app.querySelector("#reveal").onclick = event => {
     const field = app.querySelector('[name="password"]');
     field.type = field.type === "password" ? "text" : "password";
@@ -211,15 +226,31 @@ function renderLogin(page) {
   };
   app.querySelector("form").onsubmit = event => {
     event.preventDefault();
-    const {email,password,confirm,...metadata} = Object.fromEntries(new FormData(event.currentTarget));
+    const {email,identity,password,confirm,...metadata} = Object.fromEntries(new FormData(event.currentTarget));
     action(event.currentTarget.querySelector("button.full"),async () => {
       if (signup) {
         if (password !== confirm) {app.querySelector("#cloud-status").textContent = "كلمتا المرور غير متطابقتين.";return;}
-        await cloud.signup(email,password,metadata);
+        metadata.username = metadata.username.trim().toLowerCase();
+        metadata.phone = metadata.phone.trim();
+        if (!usernamePattern.test(metadata.username)) {
+          app.querySelector("#cloud-status").textContent = "المعرّف من 3 إلى 30 حرفاً إنجليزياً أو رقماً أو أحد الرموز . _ -";
+          return;
+        }
+        const contact = email.trim().toLowerCase();
+        if (contact.endsWith(aliasDomain)) {
+          app.querySelector("#cloud-status").textContent = "استخدم بريدك الشخصي أو اترك الحقل فارغاً.";
+          return;
+        }
+        await cloud.signup(contact || loginAlias(metadata.username),password,metadata);
         app.querySelector("#cloud-status").textContent = "تم إنشاء حسابك. سجّل الدخول حتى تتابع حالة الطلب. التسجيل بالدورات يتفعّل بعد موافقة الأدمن.";
         return;
       }
-      await cloud.login(email,password);
+      const login = identity.trim().toLowerCase();
+      if (!login.includes("@") && !usernamePattern.test(login)) {
+        app.querySelector("#cloud-status").textContent = "اكتب بريدك الإلكتروني أو المعرّف الصحيح.";
+        return;
+      }
+      await cloud.login(login.includes("@") ? login : loginAlias(login),password);
       demoMode = false;
       await restoreAccount();
       if (location.hash === "#account") render();
