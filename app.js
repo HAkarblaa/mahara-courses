@@ -9,15 +9,57 @@ const courses = [
 ];
 
 const app = document.querySelector("#app");
-const key = "mahara-preview-v1";
-const state = JSON.parse(localStorage.getItem(key) || '{"profile":null,"enrollments":{},"active":false}');
-const save = () => localStorage.setItem(key, JSON.stringify(state));
+const state = {profile:null, enrollments:{}, active:false};
+const reminders = JSON.parse(localStorage.getItem("mahara-reminders") || "{}");
+state.reminders = reminders.enabled;
+state.sessionReminders = reminders.sessions;
+let admin = false;
+let demoMode = false;
+const save = () => localStorage.setItem("mahara-reminders",JSON.stringify({enabled:state.reminders,sessions:state.sessionReminders}));
+const states = {pending:"بانتظار المراجعة",approved:"مقبول",rejected:"مرفوض",suspended:"موقوف"};
+
+async function restoreAccount() {
+  const [profile] = await cloud.rest("mahara_students?id=eq."+cloud.id);
+  state.profile = profile;
+  state.active = Boolean(profile);
+  state.enrollments = {};
+  if (profile?.status === "approved") {
+    const rows = await cloud.rest("mahara_progress?select=course,entry");
+    state.enrollments = Object.fromEntries(rows.map(row => [row.course,row.entry]));
+  }
+}
+async function loadAdmin() {
+  try { admin = await cloud.rest("rpc/mahara_is_admin",{method:"POST",body:{}}); }
+  catch { admin = false; }
+  if (["#account","#admin"].includes(location.hash)) render();
+}
+async function writeCourse(course, entry) {
+  if (!demoMode) {
+    const existing = state.enrollments[course];
+    await cloud.rest(existing ? "mahara_progress?student_id=eq."+cloud.id+"&course=eq."+course : "mahara_progress", {
+      method:existing ? "PATCH" : "POST",
+      body:existing ? {entry} : {student_id:cloud.id,course,entry}
+    });
+  }
+  state.enrollments[course] = entry;
+}
+async function action(control, run) {
+  if (control.disabled) return;
+  control.disabled = true;
+  const status = app.querySelector("#cloud-status");
+  if (status) status.textContent = "";
+  try { await run(); }
+  catch (error) {
+    if (status) status.textContent = error.name === "TimeoutError" ? "تأخر الاتصال. جرّب مرة ثانية." : "تعذّر إكمال الطلب. تأكد من البيانات والاتصال وإعدادات المشروع.";
+  } finally { control.disabled = false; }
+}
+const feedback = '<p id="cloud-status" class="muted" role="status"></p>';
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const enrolled = course => state.enrollments[course.id];
 const myCourses = () => courses.filter(enrolled);
 const percent = course => Math.round(enrolled(course).done.length / course.topics.length * 100);
 const watch = course => "watch/" + course.id + "/" + (enrolled(course)?.last || 0);
-const badge = course => `<img class="course-icon" src="${course.id}.webp" alt="">`;
+const badge = course => `<img class="course-icon" src="assets/${course.id}.webp" alt="">`;
 const button = (url, caption, style = "") => `<a class="button ${style}" href="#${url}">${caption}</a>`;
 const progress = course => `<div class="split"><strong>تقدّم الدورة</strong><b>${percent(course)}%</b></div><progress max="100" value="${percent(course)}" aria-label="تقدّم الدورة"></progress>`;
 const back = url => `<a href="#${url}" class="back">→ رجوع</a>`;
@@ -47,9 +89,6 @@ function myList() {
 function title(label, sub = "") {
   return `<div class="intro"><h1><span class="title-mark">${label}</span></h1>${sub ? `<p class="muted">${sub}</p>` : ""}</div>`;
 }
-function setProfile(data) {
-  state.profile = {...state.profile, name:data.get("name"), email:data.get("email")};
-}
 function render() {
   const [page, id, index] = (location.hash.slice(1) || "home").split("/");
   const course = courses.find(item => item.id === id);
@@ -60,7 +99,11 @@ function render() {
   });
   document.querySelector("header").hidden = ["login","signup","reset"].includes(page) || (page === "account" && !state.active);
 
-  if (page === "courses") {
+  if (page === "admin") {
+    renderAdmin();
+  } else if (page === "enroll" && !demoMode && state.profile?.status !== "approved") {
+    app.innerHTML = title("التسجيل بالدورة") + (state.active ? `<p>حالة حسابك: ${states[state.profile.status]}</p>${button("account","حسابي")}` : button("login","سجّل الدخول"));
+  } else if (page === "courses") {
     const initial = sessionStorage.getItem("mahara-query") || "";
     sessionStorage.removeItem("mahara-query");
     app.innerHTML = `${title("الدورات","تعلّم مهارات عملية مطلوبة في الدراسة وسوق العمل")}${searchField(initial)}<div class="filters" aria-label="تصنيف الدورات">${["الكل","أوفيس","تصميم"].map((name,i)=>`<button type="button" aria-pressed="${i===0}">${name}</button>`).join("")}</div><section id="results" aria-live="polite"></section>`;
@@ -77,35 +120,38 @@ function render() {
     });
     filter();
   } else if (page === "detail" && course) {
-    app.innerHTML = `${back("courses")}${title("تفاصيل الدورة")}${id==="excel" ? '<img class="cover" src="excel-cover.webp" alt="أساسيات Excel">' : `<div class="hero cover-fallback">${badge(course)}<h2>${course.title}</h2></div>`}<h2>${course.name}</h2><p class="muted">دورة عملية لتعلّم ${course.title} خطوة بخطوة.</p><article class="panel row">${id==="excel" ? '<img class="avatar" src="trainer.webp" alt="">' : ""}<div><small>المدرّب</small><h3>${id==="excel" ? "أ. أحمد العبيدي" : "فريق مهارة"}</h3></div></article><div class="stats"><div class="panel">▶ <b>${course.topics.length} دروس</b><p>محتوى الدورة</p></div><div class="panel">◷ <b>${course.hours} ساعات</b><p>المدة الإجمالية</p></div></div><section class="panel"><h2>ماذا ستتعلّم؟</h2><ul class="checks">${course.topics.map(topic=>`<li>${topic}</li>`).join("")}</ul></section>${enrolled(course) ? button(watch(course),"تابع الدورة","full") : button("enroll/"+id,"سجّل بالدورة","full")}`;
+    app.innerHTML = `${back("courses")}${title("تفاصيل الدورة")}${id==="excel" ? '<img class="cover" src="assets/excel-cover.webp" alt="أساسيات Excel">' : `<div class="hero cover-fallback">${badge(course)}<h2>${course.title}</h2></div>`}<h2>${course.name}</h2><p class="muted">دورة عملية لتعلّم ${course.title} خطوة بخطوة.</p><article class="panel row">${id==="excel" ? '<img class="avatar" src="assets/trainer.webp" alt="">' : ""}<div><small>المدرّب</small><h3>${id==="excel" ? "أ. أحمد العبيدي" : "فريق مهارة"}</h3></div></article><div class="stats"><div class="panel">▶ <b>${course.topics.length} دروس</b><p>محتوى الدورة</p></div><div class="panel">◷ <b>${course.hours} ساعات</b><p>المدة الإجمالية</p></div></div><section class="panel"><h2>ماذا ستتعلّم؟</h2><ul class="checks">${course.topics.map(topic=>`<li>${topic}</li>`).join("")}</ul></section>${enrolled(course) ? button(watch(course),"تابع الدورة","full") : button("enroll/"+id,"سجّل بالدورة","full")}`;
   } else if (page === "enroll" && course) {
-    app.innerHTML = `${back("detail/"+id)}${title("التسجيل بالدورة")}<div class="hero row">${badge(course)}<div><h2>${course.name}</h2><p>${course.hours} ساعات · ${course.level}</p></div></div><form><label>الاسم الكامل<input name="name" required value="${escapeHtml(state.profile?.name)}"></label><label>البريد الإلكتروني<input name="email" type="email" required value="${escapeHtml(state.profile?.email)}"></label><h2>جدول التعلّم</h2><p class="muted">اختار الجدول المناسب إلك.</p><div class="choices"><label><input name="plan" type="radio" value="weekly" checked><span>مجدول<br><small>خطة أسبوعية محددة</small></span></label><label><input name="plan" type="radio" value="flex"><span>مرن<br><small>تعلّم بأي وقت يناسبك</small></span></label></div><button class="full">تأكيد التسجيل</button></form>`;
+    app.innerHTML = `${back("detail/"+id)}${title("التسجيل بالدورة")}<div class="hero row">${badge(course)}<div><h2>${course.name}</h2><p>${course.hours} ساعات · ${course.level}</p></div></div><form><label>الاسم الكامل<input name="name" readonly value="${escapeHtml(state.profile?.name)}"></label><label>البريد الإلكتروني<input name="email" type="email" readonly value="${escapeHtml(state.profile?.email)}"></label><h2>جدول التعلّم</h2><p class="muted">اختار الجدول المناسب إلك.</p><div class="choices"><label><input name="plan" type="radio" value="weekly" checked><span>مجدول<br><small>خطة أسبوعية محددة</small></span></label><label><input name="plan" type="radio" value="flex"><span>مرن<br><small>تعلّم بأي وقت يناسبك</small></span></label></div><button class="full">تأكيد التسجيل</button></form>`;
+    app.insertAdjacentHTML("beforeend",feedback);
     app.querySelector("form").onsubmit = event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      setProfile(data);
-      state.active = true;
-      state.enrollments[id] = {...(enrolled(course) || {done:[], last:0}), plan:data.get("plan")};
-      save();
-      location.hash = "mine";
+      action(event.currentTarget.querySelector("button"),async () => {
+        await writeCourse(id,{...(enrolled(course) || {done:[],last:0}),plan:data.get("plan")});
+        location.hash = "mine";
+      });
     };
   } else if (page === "watch" && course && enrolled(course)) {
     const lesson = Number(index);
     if (!Number.isInteger(lesson) || !course.topics[lesson]) { location.replace("#watch/"+id+"/0"); return; }
     const entry = enrolled(course);
-    entry.last = lesson;
-    save();
-    app.innerHTML = `${back("mine")}${title("الفيديوهات")}<video controls playsinline preload="metadata" ${id==="excel"?'poster="lesson-poster.webp"':""} src="preview.mp4" aria-label="فيديو معاينة"></video><div class="split"><div><h2>${course.topics[lesson]}</h2><p class="muted">فيديو تجريبي لمعاينة المشغّل.</p></div><button class="ghost" id="bookmark">${entry.bookmarks?.includes(lesson)?"محفوظ":"حفظ"}</button></div><div class="panel">${progress(course)}</div><section class="panel"><h2>دروس الدورة</h2>${course.topics.map((topic,i)=>`<a class="lesson" href="#watch/${id}/${i}" ${i===lesson?'aria-current="step"':""}><span class="pill">${entry.done.includes(i)?"✓":"▶"}</span><span>${i+1}. ${topic}</span></a>`).join("")}</section><button class="full" id="complete">${entry.done.includes(lesson) ? "إلغاء علامة الاكتمال" : "تم إكمال الدرس"}</button>`;
-    app.querySelector("#complete").onclick = () => {
-      entry.done = entry.done.includes(lesson) ? entry.done.filter(item => item !== lesson) : [...entry.done,lesson];
-      save();
+
+    app.innerHTML = `${back("mine")}${title("الفيديوهات")}<video controls playsinline preload="metadata" ${id==="excel"?'poster="assets/lesson-poster.webp"':""} src="media/preview.mp4" aria-label="فيديو معاينة"></video><div class="split"><div><h2>${course.topics[lesson]}</h2><p class="muted">فيديو تجريبي لمعاينة المشغّل.</p></div><button class="ghost" id="bookmark">${entry.bookmarks?.includes(lesson)?"محفوظ":"حفظ"}</button></div><div class="panel">${progress(course)}</div><section class="panel"><h2>دروس الدورة</h2>${course.topics.map((topic,i)=>`<a class="lesson" href="#watch/${id}/${i}" ${i===lesson?'aria-current="step"':""}><span class="pill">${entry.done.includes(i)?"✓":"▶"}</span><span>${i+1}. ${topic}</span></a>`).join("")}</section><button class="full" id="complete">${entry.done.includes(lesson) ? "إلغاء علامة الاكتمال" : "تم إكمال الدرس"}</button>`;
+    app.insertAdjacentHTML("beforeend",feedback);
+    app.querySelector("#complete").onclick = event => action(event.currentTarget,async () => {
+      const done = entry.done.includes(lesson) ? entry.done.filter(item => item !== lesson) : [...entry.done,lesson];
+      await writeCourse(id,{...entry,done,last:lesson});
       render();
-    };
+    });
     app.querySelector("#bookmark").onclick = event => {
-      const list = entry.bookmarks || [];
-      entry.bookmarks = list.includes(lesson) ? list.filter(item => item !== lesson) : [...list,lesson];
-      event.currentTarget.textContent = entry.bookmarks.includes(lesson) ? "محفوظ" : "حفظ";
-      save();
+      const control = event.currentTarget;
+      action(control,async () => {
+        const list = entry.bookmarks || [];
+        const bookmarks = list.includes(lesson) ? list.filter(item => item !== lesson) : [...list,lesson];
+        await writeCourse(id,{...entry,bookmarks,last:lesson});
+        render();
+      });
     };
   } else if (page === "mine") {
     app.innerHTML = title("دوراتي","تابع الدروس وشوف نسبة التقدّم بكل دورة") + myList();
@@ -114,33 +160,34 @@ function render() {
   } else if (page === "login" || page === "signup" || page === "reset" || (page === "account" && !state.active)) {
     renderLogin(page);
   } else if (page === "edit" && state.active) {
-    app.innerHTML = `${back("account")}${title("تعديل الملف الشخصي")}<form class="panel"><label>الاسم الكامل<input name="name" required value="${escapeHtml(state.profile.name)}"></label><label>البريد الإلكتروني<input name="email" type="email" value="${escapeHtml(state.profile.email)}"></label><button class="full">حفظ التعديلات</button></form>`;
-    app.querySelector("form").onsubmit = event => {
-      event.preventDefault();
-      setProfile(new FormData(event.currentTarget));
-      save();
-      location.hash = "account";
-    };
+    app.innerHTML = back("account") + title("بيانات الحساب") + `<div class="panel"><h2>${escapeHtml(state.profile.name)}</h2><p>${escapeHtml(state.profile.username)}</p><p>${escapeHtml(state.profile.phone)}</p><p>${escapeHtml(state.profile.province)} · ${escapeHtml(state.profile.address)}</p></div>`;
   } else if (page === "certificates" && state.active) {
     const finished = myCourses().filter(item => percent(item) === 100);
     app.innerHTML = `${back("account")}${title("الشهادات")}${finished.map(item=>`<div class="panel"><h2>${item.name}</h2><p>إتمام الدورة · شهادة تجريبية</p></div>`).join("") || "<p>الدورات المكتملة تظهر هنا.</p>"}`;
   } else if (page === "settings" && state.active) {
     app.innerHTML = `${back("account")}${title("الإعدادات")}<div class="panel"><label class="row"><input id="reminders" type="checkbox" ${state.reminders!==false?"checked":""}> حفظ تذكيرات الجلسات في الجدول</label><button id="logout" class="ghost">تسجيل الخروج</button></div>`;
     app.querySelector("#reminders").onchange = event => { state.reminders = event.target.checked; save(); };
-    app.querySelector("#logout").onclick = () => { state.active = false; save(); location.hash = "account"; };
+    app.querySelector("#logout").onclick = async () => {
+      try { if (!demoMode) await cloud.logout(); } catch {}
+      Object.assign(state,{active:false,profile:null,enrollments:{}});
+      demoMode = false;
+      admin = false;
+      location.hash = "account";
+    };
   } else if (page === "account") {
     const profile = state.profile;
-    app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","تعديل الملف الشخصي")}</article><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
+    app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="assets/avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","بيانات الحساب")}</article><div class="panel"><b>الحالة: ${demoMode ? "تجريبي" : states[profile.status]}</b><p>${escapeHtml(profile.reason)}</p>${admin ? button("admin","إدارة حسابات الطلاب") : ""}</div><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
   } else {
     const last = [...myCourses()].sort((a,b)=>(enrolled(b).last || 0)-(enrolled(a).last || 0))[0];
-    app.innerHTML = `<div class="welcome row"><div><h1>${state.active ? "أهلاً، "+escapeHtml(state.profile.name) : "أهلاً بيك بمهارة"}</h1><p class="muted">جاهز تكمل تعلّمك اليوم؟</p></div><img src="graduation.webp" alt=""></div><form id="home-search">${searchField()}</form><article class="panel"><h2>تابع التعلّم</h2>${last ? `<div class="row">${badge(last)}<div class="grow"><h3>${last.name}</h3>${progress(last)}</div>${button(watch(last),"متابعة")}</div>` : `<p>ابدأ أول دورة أو عاين حساباً بدورات وتقدّم تجريبي.</p><div class="actions">${button("courses","استكشف الدورات")}<button class="ghost" id="demo">جرّب البيانات</button></div>`}</article><div class="split"><h2>★ الدورات المميزة</h2><a href="#courses">عرض الكل ‹</a></div><section class="grid">${courses.slice(0,3).map(item=>`<article class="card">${badge(item)}<h3>${item.title}</h3><p>${item.topics[0]}</p>${button("detail/"+item.id,"عرض الدورة")}</article>`).join("")}</section>`;
+    app.innerHTML = `<div class="welcome row"><div><h1>${state.active ? "أهلاً، "+escapeHtml(state.profile.name) : "أهلاً بيك بمهارة"}</h1><p class="muted">جاهز تكمل تعلّمك اليوم؟</p></div><img src="assets/graduation.webp" alt=""></div><form id="home-search">${searchField()}</form><article class="panel"><h2>تابع التعلّم</h2>${last ? `<div class="row">${badge(last)}<div class="grow"><h3>${last.name}</h3>${progress(last)}</div>${button(watch(last),"متابعة")}</div>` : `<p>ابدأ أول دورة أو عاين حساباً بدورات وتقدّم تجريبي.</p><div class="actions">${button("courses","استكشف الدورات")}<button class="ghost" id="demo">جرّب البيانات</button></div>`}</article><div class="split"><h2>★ الدورات المميزة</h2><a href="#courses">عرض الكل ‹</a></div><section class="grid">${courses.slice(0,3).map(item=>`<article class="card">${badge(item)}<h3>${item.title}</h3><p>${item.topics[0]}</p>${button("detail/"+item.id,"عرض الدورة")}</article>`).join("")}</section>`;
     const demo = app.querySelector("#demo");
-    if (demo) demo.onclick = () => {
+    if (demo && state.active) demo.remove();
+    else if (demo) demo.onclick = () => {
+      demoMode = true;
       state.profile ||= {name:"طالب مهارة", email:"student@example.com"};
       state.active = true;
       state.enrollments.excel = {done:[0,1],last:2,plan:"weekly"};
       state.enrollments.word = {done:[0],last:1,plan:"flex"};
-      save();
       render();
     };
     app.querySelector("#home-search").onsubmit = event => {
@@ -154,33 +201,58 @@ function render() {
 
 function renderLogin(page) {
   const signup = page === "signup";
-  const reset = page === "reset";
-  const heading = signup ? "إنشاء حساب" : reset ? "استرجاع كلمة المرور" : "تسجيل الدخول";
-  app.innerHTML = `<div class="login-head"><img src="logo.webp" alt=""><h1>مهارة</h1><p class="muted">منصة التعليم والتطوير في العراق</p></div><form class="panel login-form"><h2>${heading}</h2><p class="muted">معاينة محلية. استخدم بيانات تجريبية.</p>${signup?'<label>الاسم الكامل<input name="name" required></label>':""}<label>البريد الإلكتروني أو رقم الهاتف<input name="contact" required autocomplete="off"></label>${reset?"":'<label class="password">كلمة مرور تجريبية<input name="password" type="password" required autocomplete="off"><button type="button" id="reveal">إظهار</button></label>'}<button class="full">${signup?"إنشاء حساب تجريبي":reset?"متابعة":"دخول"}</button><div class="actions">${page==="login"||page==="account" ? `${button("signup","إنشاء حساب","ghost")}<a href="#reset">نسيت كلمة المرور؟</a>` : '<a href="#login">رجوع لتسجيل الدخول</a>'}</div><p id="login-status" role="status"></p></form>`;
-  const reveal = app.querySelector("#reveal");
-  if (reveal) reveal.onclick = () => {
+  const heading = signup ? "إنشاء حساب" : "تسجيل الدخول";
+  const fields = signup ? '<label>الاسم الكامل<input name="name" maxlength="120" required></label><label>المعرّف<input name="username" pattern="[a-zA-Z0-9_]{3,30}" required></label><label>الهاتف<input name="phone" type="tel" pattern="[+]?[0-9]{8,15}" required></label><label>المحافظة<input name="province" maxlength="80" required></label><label>العنوان<input name="address" maxlength="300" required></label>' : "";
+  app.innerHTML = `<div class="login-head"><img src="assets/logo.webp" alt=""><h1>مهارة</h1></div><form class="panel login-form"><h2>${heading}</h2>${fields}<label>البريد الإلكتروني<input name="email" type="email" required autocomplete="email"></label><label class="password">كلمة المرور<input name="password" type="password" required minlength="8" autocomplete="${signup?"new-password":"current-password"}"><button type="button" id="reveal">إظهار</button></label>${signup?'<label>تأكيد كلمة المرور<input name="confirm" type="password" required autocomplete="new-password"></label>':""}<button class="full">${heading}</button><div class="actions">${button(signup?"login":"signup",signup?"تسجيل الدخول":"إنشاء حساب","ghost")}${button("home","دخول كضيف","ghost")}</div>${feedback}</form>`;
+  app.querySelector("#reveal").onclick = event => {
     const field = app.querySelector('[name="password"]');
     field.type = field.type === "password" ? "text" : "password";
-    reveal.textContent = field.type === "password" ? "إظهار" : "إخفاء";
+    event.currentTarget.textContent = field.type === "password" ? "إظهار" : "إخفاء";
   };
   app.querySelector("form").onsubmit = event => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    if (reset) {
-      app.querySelector("#login-status").textContent = "بالنسخة التجريبية، تكدر ترجع وتدخل بأي كلمة مرور تجريبية.";
-      return;
-    }
-    const contact = data.get("contact").trim();
-    if (!contact) return;
-    state.profile ||= {name:"طالب مهارة"};
-    state.profile.name = data.get("name")?.trim() || state.profile.name;
-    state.profile.contact = contact;
-    if (contact.includes("@")) state.profile.email = contact;
-    state.active = true;
-    save();
-    if (page === "account") render();
-    else location.hash = "account";
+    const {email,password,confirm,...metadata} = Object.fromEntries(new FormData(event.currentTarget));
+    action(event.currentTarget.querySelector("button.full"),async () => {
+      if (signup) {
+        if (password !== confirm) {app.querySelector("#cloud-status").textContent = "كلمتا المرور غير متطابقتين.";return;}
+        await cloud.signup(email,password,metadata);
+        app.querySelector("#cloud-status").textContent = "إذا كان البريد جديداً، راجع بريدك لتأكيده ثم سجّل الدخول لمتابعة الموافقة.";
+        return;
+      }
+      await cloud.login(email,password);
+      demoMode = false;
+      await restoreAccount();
+      if (location.hash === "#account") render();
+      else location.hash = "account";
+      void loadAdmin();
+    });
   };
+}
+
+async function renderAdmin() {
+  app.innerHTML = back("account") + title("إدارة حسابات الطلاب") + feedback;
+  if (!admin) {app.querySelector("#cloud-status").textContent = "تحتاج صلاحية الأدمن.";return;}
+  const status = app.querySelector("#cloud-status");
+  status.textContent = "جاري تحميل الحسابات…";
+  try {
+    const rows = await cloud.rest("mahara_students?order=created_at.desc&limit=100");
+    if (location.hash !== "#admin" || !status.isConnected) return;
+    status.textContent = rows.length ? "" : "ماكو طلبات.";
+    for (const row of rows) {
+      const options = ["approved","rejected","suspended"].filter(item => item !== row.status);
+      app.insertAdjacentHTML("beforeend",`<form class="panel"><h2>${escapeHtml(row.name)}</h2><p>${escapeHtml(row.username)} · ${escapeHtml(row.phone)} · ${escapeHtml(row.email)}</p><p>طالب · ${states[row.status]} · ${escapeHtml(row.reason)}</p><details><summary>تغيير حالة الحساب</summary><label>القرار<select name="status">${options.map(item=>`<option value="${item}">${states[item]}</option>`).join("")}</select></label><label>سبب الرفض أو الإيقاف<input name="reason" maxlength="500"></label><button>حفظ القرار</button></details></form>`);
+      app.lastElementChild.onsubmit = event => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        action(event.currentTarget.querySelector("button"),async () => {
+          if (data.status !== "approved" && !data.reason.trim()) {status.textContent = "اكتب سبب الرفض أو الإيقاف.";return;}
+          const changed = await cloud.rest("mahara_students?id=eq."+row.id+"&status=eq."+row.status,{method:"PATCH",body:data,prefer:"return=representation"});
+          if (!changed.length) throw new Error("Stale decision");
+          render();
+        });
+      };
+    }
+  } catch {status.textContent = "تعذّر تحميل الحسابات.";}
 }
 
 function renderSchedule() {
@@ -213,3 +285,9 @@ window.addEventListener("hashchange", () => {
   window.scrollTo(0,0);
 });
 render();
+cloud.restore().then(async restored => {
+  if (!restored) return;
+  await restoreAccount();
+  if (!demoMode) render();
+  void loadAdmin();
+}).catch(() => {app.insertAdjacentHTML("afterbegin",'<p class="notice">تعذّر تحميل حسابك. جرّب تسجيل الدخول مرة ثانية.</p>');});
