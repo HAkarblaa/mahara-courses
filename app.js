@@ -216,7 +216,7 @@ function renderLogin(page) {
       if (signup) {
         if (password !== confirm) {app.querySelector("#cloud-status").textContent = "كلمتا المرور غير متطابقتين.";return;}
         await cloud.signup(email,password,metadata);
-        app.querySelector("#cloud-status").textContent = "إذا كان البريد جديداً، راجع بريدك لتأكيده ثم سجّل الدخول لمتابعة الموافقة.";
+        app.querySelector("#cloud-status").textContent = "تم إنشاء حسابك. سجّل الدخول حتى تتابع حالة الطلب. التسجيل بالدورات يتفعّل بعد موافقة الأدمن.";
         return;
       }
       await cloud.login(email,password);
