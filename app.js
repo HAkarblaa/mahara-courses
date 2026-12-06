@@ -31,7 +31,7 @@ async function restoreAccount() {
 async function loadAdmin() {
   try { admin = await cloud.rest("rpc/mahara_is_admin",{method:"POST",body:{}}); }
   catch { admin = false; }
-  if (["#account","#admin"].includes(location.hash)) render();
+  if (["#account","#admin","#course-admin","#course-requests"].includes(location.hash)) render();
 }
 async function writeCourse(course, entry) {
   if (!demoMode) {
@@ -103,14 +103,16 @@ function render() {
   });
   document.querySelector("header").hidden = ["login","signup","reset"].includes(page) || (page === "account" && !state.active);
 
-  if (page === "admin") {
+  if (["academy","course","course-admin","course-requests"].includes(page)) {
+    void renderCoursePortal(page,id);
+  } else if (page === "admin") {
     renderAdmin();
   } else if (page === "enroll" && !demoMode && state.profile?.status !== "approved") {
     app.innerHTML = title("التسجيل بالدورة") + (state.active ? `<p>حالة حسابك: ${states[state.profile.status]}</p>${button("account","حسابي")}` : button("login","سجّل الدخول"));
   } else if (page === "courses") {
     const initial = sessionStorage.getItem("mahara-query") || "";
     sessionStorage.removeItem("mahara-query");
-    app.innerHTML = `${title("الدورات","تعلّم مهارات عملية مطلوبة في الدراسة وسوق العمل")}${searchField(initial)}<div class="filters" aria-label="تصنيف الدورات">${["الكل","أوفيس","تصميم"].map((name,i)=>`<button type="button" aria-pressed="${i===0}">${name}</button>`).join("")}</div><section id="results" aria-live="polite"></section>`;
+    app.innerHTML = `${title("الدورات","تعلّم مهارات عملية مطلوبة في الدراسة وسوق العمل")}<p>${button("academy","الدورات المنشورة")}</p>${searchField(initial)}<div class="filters" aria-label="تصنيف الدورات">${["الكل","أوفيس","تصميم"].map((name,i)=>`<button type="button" aria-pressed="${i===0}">${name}</button>`).join("")}</div><section id="results" aria-live="polite"></section>`;
     const filter = () => {
       const query = app.querySelector("#query").value.trim().toLowerCase();
       const category = app.querySelector('[aria-pressed="true"]').textContent;
@@ -158,7 +160,8 @@ function render() {
       });
     };
   } else if (page === "mine") {
-    app.innerHTML = title("دوراتي","تابع الدروس وشوف نسبة التقدّم بكل دورة") + myList();
+    app.innerHTML = title("دوراتي","تابع الدروس وشوف نسبة التقدّم بكل دورة") + button("academy","الدورات المنشورة") + '<section id="course-memberships"></section>' + myList();
+    if (state.active && !demoMode) void showCourseMemberships(app.querySelector("#course-memberships"));
   } else if (page === "schedule") {
     renderSchedule();
   } else if (page === "login" || page === "signup" || page === "reset" || (page === "account" && !state.active)) {
@@ -180,7 +183,7 @@ function render() {
     };
   } else if (page === "account") {
     const profile = state.profile;
-    app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="assets/avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","تعديل بيانات الحساب")}</article><div class="panel"><b>الحالة: ${demoMode ? "تجريبي" : states[profile.status]}</b><p>${escapeHtml(profile.reason)}</p>${admin ? button("admin","إدارة حسابات الطلاب") : ""}</div><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
+    app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="assets/avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","تعديل بيانات الحساب")}</article><div class="panel"><b>الحالة: ${demoMode ? "تجريبي" : states[profile.status]}</b><p>${escapeHtml(profile.reason)}</p>${admin ? button("admin","إدارة حسابات الطلاب")+button("course-admin","إدارة الدورات") : ""}</div><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
   } else {
     const last = [...myCourses()].sort((a,b)=>(enrolled(b).last || 0)-(enrolled(a).last || 0))[0];
     app.innerHTML = `<div class="welcome row"><div><h1>${state.active ? "أهلاً، "+escapeHtml(state.profile.name) : "أهلاً بيك بمهارة"}</h1><p class="muted">جاهز تكمل تعلّمك اليوم؟</p></div><img src="assets/graduation.webp" alt=""></div><form id="home-search">${searchField()}</form><article class="panel"><h2>تابع التعلّم</h2>${last ? `<div class="row">${badge(last)}<div class="grow"><h3>${last.name}</h3>${progress(last)}</div>${button(watch(last),"متابعة")}</div>` : `<p>ابدأ أول دورة أو عاين حساباً بدورات وتقدّم تجريبي.</p><div class="actions">${button("courses","استكشف الدورات")}<button class="ghost" id="demo">جرّب البيانات</button></div>`}</article><div class="split"><h2>★ الدورات المميزة</h2><a href="#courses">عرض الكل ‹</a></div><section class="grid">${courses.slice(0,3).map(item=>`<article class="card">${badge(item)}<h3>${item.title}</h3><p>${item.topics[0]}</p>${button("detail/"+item.id,"عرض الدورة")}</article>`).join("")}</section>`;

@@ -11,11 +11,12 @@ const cloud = (() => {
     else localStorage.removeItem(storageKey);
   }
   async function request(path, {method = "GET", body, token, prefer} = {}) {
-    const signal = AbortSignal.timeout(12000);
+    const signal = AbortSignal.timeout(body instanceof Blob ? 180000 : 12000);
     const headers = {apikey:key, "Content-Type":"application/json"};
     if (token) headers.Authorization = "Bearer " + token;
     if (prefer) headers.Prefer = prefer;
-    const response = await fetch(project + path, {method, headers, signal, body:JSON.stringify(body)});
+    if (body instanceof Blob) headers["Content-Type"] = body.type || "application/octet-stream";
+    const response = await fetch(project + path, {method, headers, signal, body:body instanceof Blob ? body : JSON.stringify(body)});
     const data = await response.text();
     const decoded = data ? JSON.parse(data) : null;
     if (!response.ok) throw Object.assign(new Error(decoded?.msg || decoded?.message || decoded?.error_description || "تعذّر إكمال الطلب."),{status:response.status,code:decoded?.error_code || decoded?.code});
@@ -59,6 +60,21 @@ const cloud = (() => {
     async logout() {
       try { await request("/auth/v1/logout",{method:"POST",token:await access()}); }
       finally {storeSession(null);}
+    },
+    publicRest(path) {
+      return request("/rest/v1/"+path);
+    },
+    async uploadMaterial(path,file) {
+      return request("/storage/v1/object/mahara-course-materials/"+path,{method:"POST",body:file,token:await access()});
+    },
+    async deleteMaterial(path) {
+      return request("/storage/v1/object/mahara-course-materials/"+path,{method:"DELETE",token:await access()});
+    },
+    async signMaterial(path) {
+      const result = await request("/storage/v1/object/sign/mahara-course-materials/"+path,{
+        method:"POST",body:{expiresIn:900},token:await access()
+      });
+      return project+"/storage/v1"+result.signedURL;
     },
     get id() {return session?.user?.id;},
     async rest(path,options = {}) {
