@@ -31,6 +31,7 @@ async function restoreAccount() {
 async function loadAdmin() {
   try { admin = await cloud.rest("rpc/mahara_is_admin",{method:"POST",body:{}}); }
   catch { admin = false; }
+  renderQuickMenu();
   if (["#account","#admin","#course-admin","#course-requests"].includes(location.hash)) render();
 }
 async function writeCourse(course, entry) {
@@ -68,6 +69,10 @@ const button = (url, caption, style = "") => `<a class="button ${style}" href="#
 const progress = course => `<div class="split"><strong>تقدّم الدورة</strong><b>${percent(course)}%</b></div><progress max="100" value="${percent(course)}" aria-label="تقدّم الدورة"></progress>`;
 const back = url => `<a href="#${url}" class="back">→ رجوع</a>`;
 const icons = {
+  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  close:'<path d="m6 6 12 12m0-12L6 18"/>',
+  settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="white"/><circle cx="15" cy="17" r="2" fill="white"/>',
+
   home:'<path d="M3 10 12 3l9 7v10H15v-6H9v6H3z"/>',
   layers:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
   play:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
@@ -186,7 +191,12 @@ function render() {
     app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="assets/avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","تعديل بيانات الحساب")}</article><div class="panel"><b>الحالة: ${demoMode ? "تجريبي" : states[profile.status]}</b><p>${escapeHtml(profile.reason)}</p>${admin ? button("admin","إدارة حسابات الطلاب")+button("course-admin","إدارة الدورات") : ""}</div><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
   } else {
     const last = [...myCourses()].sort((a,b)=>(enrolled(b).last || 0)-(enrolled(a).last || 0))[0];
-    app.innerHTML = `<div class="welcome row"><div><h1>${state.active ? "أهلاً، "+escapeHtml(state.profile.name) : "أهلاً بيك بمهارة"}</h1><p class="muted">جاهز تكمل تعلّمك اليوم؟</p></div><img src="assets/graduation.webp" alt=""></div><form id="home-search">${searchField()}</form><article class="panel"><h2>تابع التعلّم</h2>${last ? `<div class="row">${badge(last)}<div class="grow"><h3>${last.name}</h3>${progress(last)}</div>${button(watch(last),"متابعة")}</div>` : `<p>ابدأ أول دورة أو عاين حساباً بدورات وتقدّم تجريبي.</p><div class="actions">${button("courses","استكشف الدورات")}<button class="ghost" id="demo">جرّب البيانات</button></div>`}</article><div class="split"><h2>★ الدورات المميزة</h2><a href="#courses">عرض الكل ‹</a></div><section class="grid">${courses.slice(0,3).map(item=>`<article class="card">${badge(item)}<h3>${item.title}</h3><p>${item.topics[0]}</p>${button("detail/"+item.id,"عرض الدورة")}</article>`).join("")}</section>`;
+    app.innerHTML = `<section class="home-hero"><div><h1>${state.active ? "أهلاً، "+escapeHtml(state.profile.name) : "تعلّم ويّا مهارة"}</h1><p>دورات عملية بالبرامج المكتبية والتصميم، خطوة بخطوة.</p><div class="actions">${button("academy","تصفّح الدورات المنشورة")} ${button(state.active?"mine":"login",state.active?"دوراتي":"تسجيل الدخول","ghost")}</div></div><img src="assets/graduation.webp" alt=""></section>
+      <form id="home-search">${searchField()}</form>
+      ${last ? `<article class="panel resume-card"><h2>تابع التعلّم</h2><div class="row">${badge(last)}<div class="grow"><h3>${last.name}</h3>${progress(last)}</div>${button(watch(last),"متابعة")}</div></article>` : ""}
+      <section class="home-section"><div class="split"><h2>الدورات المنشورة</h2><a href="#academy">عرض الكل ‹</a></div><div id="home-published" aria-live="polite"></div></section>
+      <section class="home-section"><div class="split"><h2>دورات المعاينة</h2><a href="#courses">عرض الكل ‹</a></div><div class="grid home-grid">${courses.slice(0,3).map(item=>`<article class="card">${badge(item)}<h3>${item.title}</h3><p>${item.topics[0]}</p>${button("detail/"+item.id,"عرض الدورة","ghost")}</article>`).join("")}</div>${!last && !state.active ? '<button class="ghost demo-button" id="demo">جرّب بيانات المعاينة</button>' : ""}</section>`;
+    void showHomeCourses(app.querySelector("#home-published"));
     const demo = app.querySelector("#demo");
     if (demo && state.active) demo.remove();
     else if (demo) demo.onclick = () => {
@@ -204,6 +214,7 @@ function render() {
     };
   }
   drawIcons(app);
+  renderQuickMenu();
 }
 
 const provinces = [
@@ -216,6 +227,50 @@ const aliasDomain = "@mahara-login.example.com";
 function loginAlias(username) {
   const encoded = Array.from(username, char => char.charCodeAt(0).toString(16).padStart(2,"0")).join("");
   return "u"+encoded+aliasDomain;
+}
+
+const drawer = document.querySelector("#quick-menu");
+function renderQuickMenu() {
+  const slot = document.querySelector("#quick-menu-content");
+  const member = state.active && !demoMode;
+  const item = (route,label,icon) => `<a href="#${route}" class="drawer-link"><span data-icon="${icon}"></span>${label}</a>`;
+  slot.innerHTML = `<div class="drawer-account"><strong>${member ? escapeHtml(state.profile.name) : "حسابي"}</strong><small>${member ? (admin ? "أدمن" : "طالب") : "ضيف"}</small></div>
+    <div class="drawer-links">
+    ${item(member?"account":"login",member?"حسابي":"تسجيل الدخول","user")}
+    ${item("home","الرئيسية","home")}
+    <details><summary>أقسام الدورات</summary>
+      ${item("academy","الدورات المنشورة","layers")}
+      ${item("courses","دورات المعاينة","play")}
+    </details>
+    ${item("mine","دوراتي وطلبات الانضمام","play")}
+    ${item("schedule","جدول التعلّم","calendar")}
+    ${member ? item("settings","الإعدادات","settings") : ""}
+    ${admin && member ? '<h3>لوحة الإدارة</h3>'+item("admin","حسابات الطلاب","user")+item("course-admin","إدارة الدورات","layers")+item("course-requests","طلبات الانضمام","bell") : ""}
+    </div>`;
+  drawIcons(slot);
+}
+document.querySelector("#open-menu").onclick = () => drawer.showModal();
+drawer.addEventListener("click", event => {
+  if (event.target.closest("a")) drawer.close();
+  if (event.target === drawer) {
+    const bounds = drawer.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right) drawer.close();
+  }
+});
+window.addEventListener("hashchange", () => {
+  if (drawer.open) drawer.close();
+});
+
+async function showHomeCourses(target) {
+  try {
+    const rows = await cloud.publicRest("mahara_courses?order=created_at.desc&limit=3");
+    if (!target.isConnected) return;
+    target.innerHTML = rows.length
+      ? `<div class="grid home-grid">${rows.map(row => `<article class="card"><h3>${escapeHtml(row.title)}</h3><p>${priceLabel(row.price_iqd)}</p>${button("course/"+row.id,"عرض الدورة","ghost")}</article>`).join("")}</div>`
+      : '<p class="empty-courses">الدورات الجديدة تظهر هنا بعد نشرها.</p>';
+  } catch {
+    if (target.isConnected) target.textContent = "تعذّر تحميل الدورات المنشورة.";
+  }
 }
 
 function renderProfileEditor() {
