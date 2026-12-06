@@ -42,6 +42,20 @@ const cloud = (() => {
     signup(email,password,data) {
       return request("/auth/v1/signup",{method:"POST",body:{email,password,data}});
     },
+    async changePassword(current,password) {
+      const user = session?.user;
+      if (!user?.email) throw new Error("سجّل الدخول أولاً.");
+      const fresh = await request("/auth/v1/token?grant_type=password", {
+        method:"POST",body:{email:user.email,password:current}
+      });
+      if (fresh.user?.id !== user.id || session?.user?.id !== user.id) {
+        throw new Error("تغيّرت جلسة تسجيل الدخول. جرّب مرة ثانية.");
+      }
+      const updated = await request("/auth/v1/user", {
+        method:"PUT",token:fresh.access_token,body:{password}
+      });
+      if (session?.user?.id === user.id) storeSession({...fresh,user:updated});
+    },
     async logout() {
       try { await request("/auth/v1/logout",{method:"POST",token:await access()}); }
       finally {storeSession(null);}

@@ -164,7 +164,7 @@ function render() {
   } else if (page === "login" || page === "signup" || page === "reset" || (page === "account" && !state.active)) {
     renderLogin(page);
   } else if (page === "edit" && state.active) {
-    app.innerHTML = back("account") + title("بيانات الحساب") + `<div class="panel"><h2>${escapeHtml(state.profile.name)}</h2><p>${escapeHtml(state.profile.username)}</p><p>${escapeHtml(state.profile.phone)}</p><p>${escapeHtml(state.profile.province)} · ${escapeHtml(state.profile.address)}</p></div>`;
+    renderProfileEditor();
   } else if (page === "certificates" && state.active) {
     const finished = myCourses().filter(item => percent(item) === 100);
     app.innerHTML = `${back("account")}${title("الشهادات")}${finished.map(item=>`<div class="panel"><h2>${item.name}</h2><p>إتمام الدورة · شهادة تجريبية</p></div>`).join("") || "<p>الدورات المكتملة تظهر هنا.</p>"}`;
@@ -180,7 +180,7 @@ function render() {
     };
   } else if (page === "account") {
     const profile = state.profile;
-    app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="assets/avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","بيانات الحساب")}</article><div class="panel"><b>الحالة: ${demoMode ? "تجريبي" : states[profile.status]}</b><p>${escapeHtml(profile.reason)}</p>${admin ? button("admin","إدارة حسابات الطلاب") : ""}</div><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
+    app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="assets/avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","تعديل بيانات الحساب")}</article><div class="panel"><b>الحالة: ${demoMode ? "تجريبي" : states[profile.status]}</b><p>${escapeHtml(profile.reason)}</p>${admin ? button("admin","إدارة حسابات الطلاب") : ""}</div><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
   } else {
     const last = [...myCourses()].sort((a,b)=>(enrolled(b).last || 0)-(enrolled(a).last || 0))[0];
     app.innerHTML = `<div class="welcome row"><div><h1>${state.active ? "أهلاً، "+escapeHtml(state.profile.name) : "أهلاً بيك بمهارة"}</h1><p class="muted">جاهز تكمل تعلّمك اليوم؟</p></div><img src="assets/graduation.webp" alt=""></div><form id="home-search">${searchField()}</form><article class="panel"><h2>تابع التعلّم</h2>${last ? `<div class="row">${badge(last)}<div class="grow"><h3>${last.name}</h3>${progress(last)}</div>${button(watch(last),"متابعة")}</div>` : `<p>ابدأ أول دورة أو عاين حساباً بدورات وتقدّم تجريبي.</p><div class="actions">${button("courses","استكشف الدورات")}<button class="ghost" id="demo">جرّب البيانات</button></div>`}</article><div class="split"><h2>★ الدورات المميزة</h2><a href="#courses">عرض الكل ‹</a></div><section class="grid">${courses.slice(0,3).map(item=>`<article class="card">${badge(item)}<h3>${item.title}</h3><p>${item.topics[0]}</p>${button("detail/"+item.id,"عرض الدورة")}</article>`).join("")}</section>`;
@@ -213,6 +213,60 @@ const aliasDomain = "@mahara-login.example.com";
 function loginAlias(username) {
   const encoded = Array.from(username, char => char.charCodeAt(0).toString(16).padStart(2,"0")).join("");
   return "u"+encoded+aliasDomain;
+}
+
+function renderProfileEditor() {
+  const profile = state.profile;
+  app.innerHTML = back("account") + title("تعديل بيانات الحساب");
+  if (demoMode) {
+    app.insertAdjacentHTML("beforeend", '<p class="notice">سجّل الدخول بحساب مهارة حتى تقدر تعدّل بياناتك.</p>');
+    return;
+  }
+  app.insertAdjacentHTML("beforeend", `
+    <form id="edit-profile" class="panel">
+      <h2>الاسم والعنوان</h2>
+      <label>الاسم الكامل<input name="name" value="${escapeHtml(profile.name)}" maxlength="120" required></label>
+      <label>العنوان التفصيلي<input name="address" value="${escapeHtml(profile.address)}" maxlength="300" required></label>
+      <button>حفظ التعديلات</button>
+    </form>
+    <form id="edit-password" class="panel">
+      <h2>تغيير كلمة المرور</h2>
+      <label>كلمة المرور الحالية<input name="current" type="password" autocomplete="current-password" required></label>
+      <label>كلمة المرور الجديدة<input name="next" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>تأكيد كلمة المرور الجديدة<input name="confirm" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button>تغيير كلمة المرور</button>
+    </form>${feedback}`);
+  const status = app.querySelector("#cloud-status");
+  app.querySelector("#edit-profile").onsubmit = event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    action(form.querySelector("button"), async () => {
+      const name = data.get("name").trim();
+      const address = data.get("address").trim();
+      if (!name || !address) {status.textContent = "اكتب الاسم والعنوان.";return;}
+      const [updated] = await cloud.rest("rpc/mahara_edit_my_profile", {
+        method:"POST",body:{p_name:name,p_address:address}
+      });
+      if (!updated) {status.textContent = "تعذّر العثور على ملف حسابك.";return;}
+      Object.assign(profile,updated);
+      form.elements.namedItem("name").value = updated.name;
+      form.elements.namedItem("address").value = updated.address;
+      status.textContent = "تم حفظ الاسم والعنوان.";
+    });
+  };
+  app.querySelector("#edit-password").onsubmit = event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const {current,next,confirm} = Object.fromEntries(new FormData(form));
+    action(form.querySelector("button"), async () => {
+      if (next !== confirm) {status.textContent = "كلمتا المرور الجديدتان غير متطابقتين.";return;}
+      if (next === current) {status.textContent = "اختار كلمة مرور جديدة مختلفة.";return;}
+      await cloud.changePassword(current,next);
+      form.reset();
+      status.textContent = "تم تغيير كلمة المرور.";
+    });
+  };
 }
 
 function renderLogin(page) {
