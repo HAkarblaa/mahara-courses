@@ -1,8 +1,7 @@
 "use strict";
 const cloud = (() => {
-  const project = "https://tetbqsbltvoopvzdkvfd.supabase.co";
-  const key = "sb_publishable_uoliors99MDmGh9l5XkNJg_bhNZyvoC";
-  const storageKey = "mahara-cloud-session";
+  const project = "https://mahara.hakrb.cc";
+  const storageKey = "mahara-independent-session";
   let session;
   let refreshing;
   function storeSession(value) {
@@ -12,7 +11,7 @@ const cloud = (() => {
   }
   async function request(path, {method = "GET", body, token, prefer} = {}) {
     const signal = AbortSignal.timeout(body instanceof Blob ? 180000 : 12000);
-    const headers = {apikey:key, "Content-Type":"application/json"};
+    const headers = {"Content-Type":"application/json"};
     if (token) headers.Authorization = "Bearer " + token;
     if (prefer) headers.Prefer = prefer;
     if (body instanceof Blob) headers["Content-Type"] = body.type || "application/octet-stream";
@@ -34,7 +33,7 @@ const cloud = (() => {
     async restore() {
       session = JSON.parse(localStorage.getItem(storageKey) || "null");
       if (!session) return false;
-      try { await access(); return true; }
+      try { await request("/auth/v1/user",{token:await access()}); return true; }
       catch (error) { if ([400,401,403].includes(error.status)) {storeSession(null);return false;} throw error; }
     },
     async login(email,password) {
@@ -74,7 +73,7 @@ const cloud = (() => {
       const result = await request("/storage/v1/object/sign/mahara-course-materials/"+path,{
         method:"POST",body:{expiresIn:900},token:await access()
       });
-      return project+"/storage/v1"+result.signedURL;
+      return project+result.signedURL;
     },
     get id() {return session?.user?.id;},
     async rest(path,options = {}) {

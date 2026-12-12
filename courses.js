@@ -41,7 +41,7 @@ async function renderCoursePortal(page,id) {
       if (view.isConnected) showCourseRequests(view,rows);
     }
   } catch {
-    view.textContent = "تعذّر تحميل الدورات. تأكد من الاتصال وتشغيل ملف إعداد الدورات في Supabase.";
+    view.textContent = "تعذّر تحميل الدورات. تحقق من الاتصال بخادم مهارة.";
   }
 }
 
@@ -298,7 +298,7 @@ function addMaterialInteractions(card,itemId) {
     if (!panel.open) return;
     thread.textContent = "جاري تحميل التعليقات…";
     try { await load(); }
-    catch { thread.textContent = "تعذّر تحميل التفاعلات. تأكد من تطبيق تحديث Supabase."; }
+    catch { thread.textContent = "تعذّر تحميل التفاعلات. تحقق من الاتصال بخادم مهارة."; }
   };
   return panel;
 }
