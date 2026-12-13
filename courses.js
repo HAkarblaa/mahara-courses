@@ -35,7 +35,7 @@ async function renderCoursePortal(page,id) {
       await showCourse(view,id);
     } else if (page === "course-admin") {
       const rows = await cloud.rest(query);
-      if (view.isConnected) showCourseAdmin(view,rows);
+      if (view.isConnected) showCourseAdmin(view,rows,id === "materials");
     } else {
       const rows = await cloud.rest("mahara_join_requests?select=*,mahara_courses(title),mahara_students(name,username)&status=eq.pending&order=created_at.asc&limit=100");
       if (view.isConnected) showCourseRequests(view,rows);
@@ -110,15 +110,16 @@ async function showCourse(view,id) {
   }
 }
 
-function showCourseAdmin(view,rows) {
-  view.innerHTML = `${button("course-requests","طلبات الانضمام")}<form id="new-course" class="panel">
+function showCourseAdmin(view,rows,openMaterials) {
+  view.innerHTML = `${button("course-requests","طلبات الانضمام")}
+    ${rows.length ? '<button type="button" id="show-materials">إضافة فيديو أو ملف أو صورة</button>' : '<p>أضف دورة أولاً حتى ترفع مادة إلها.</p>'}<form id="new-course" class="panel">
     <h2>أضف دورة</h2>
     <label>الاسم<input name="title" required maxlength="120"></label>
     <label>الوصف<textarea name="description" required maxlength="2000"></textarea></label>
     <label>السعر بالدينار العراقي (0 للمجانية)<input name="price" type="number" min="0" max="2147483647" value="0" required></label>
     <button>حفظ مسودة</button></form>${feedback}
     ${rows.map(row=>`<article class="panel"><h2>${escapeHtml(row.title)}</h2><p>${priceLabel(row.price_iqd)} · ${row.published?"منشورة":"مسودة"}</p><button data-publish="${row.id}">${row.published?"إلغاء النشر":"نشر الدورة"}</button> ${row.published?button("course/"+row.id,"عرض الدورة","ghost"):""}</article>`).join("")}
-    ${rows.length ? `<form id="new-material" class="panel"><h2>أضف مادة للدورة</h2>
+    ${rows.length ? `<form id="new-material" class="panel"><h2>أضف مادة للدورة</h2><p>اختار دورة ونوع المادة، ثم ارفع الملف.</p><p id="material-status" role="status" aria-live="polite"></p>
     <label>الدورة<select name="course">${rows.map(row=>`<option value="${row.id}">${escapeHtml(row.title)}</option>`).join("")}</select></label>
     <label>اسم المادة<input name="title" required maxlength="120"></label>
     <label>الترتيب<input name="position" type="number" value="1" min="1" max="2147483647" required></label>
@@ -146,6 +147,12 @@ function showCourseAdmin(view,rows) {
   }
   const form = view.querySelector("#new-material");
   if (!form) return;
+  const showMaterials = () => {
+    form.scrollIntoView({block:"start"});
+    form.elements.namedItem("course").focus({preventScroll:true});
+  };
+  view.querySelector("#show-materials").onclick = showMaterials;
+  if (openMaterials) showMaterials();
   const kind = form.elements.namedItem("kind");
   const asset = form.elements.namedItem("asset");
   const content = form.elements.namedItem("content");
@@ -153,25 +160,33 @@ function showCourseAdmin(view,rows) {
     const textMode = kind.value === "text";
     form.querySelector("#material-text").hidden = !textMode;
     form.querySelector("#material-file").hidden = textMode;
+    asset.disabled = textMode;
+    content.disabled = !textMode;
     asset.required = !textMode;
     content.required = textMode;
-    asset.accept = Object.keys(materialExtensions[kind.value] || {}).join(",");
+    const supported = materialExtensions[kind.value] || {};
+    asset.accept = [...Object.keys(supported), ...Object.values(supported).map(ext => "." + ext), ...(kind.value === "image" ? [".jpeg"] : [])].join(",");
   }
   kind.onchange = syncFields;
   syncFields();
   form.onsubmit = event => {
     event.preventDefault();
     const data = new FormData(form);
+    const status = view.querySelector("#material-status");
     action(form.querySelector("button"),async () => {
       const item = {course_id:data.get("course"),title:data.get("title").trim(),position:Number(data.get("position")),kind:data.get("kind")};
-      const status = view.querySelector("#cloud-status");
       if (!item.title) {status.textContent = "اكتب اسم المادة.";return;}
       if (item.kind === "text") {
         item.content = data.get("content").trim();
         if (!item.content) {status.textContent = "اكتب نص المادة.";return;}
       } else {
         const file = data.get("asset");
-        const extension = materialExtensions[item.kind][file.type];
+        const supported = materialExtensions[item.kind];
+        let extension = supported[file.type];
+        if (!extension && (!file.type || file.type === "application/octet-stream")) {
+          const suffix = file.name.split(".").at(-1).toLowerCase().replace(/^jpeg$/, "jpg");
+          if (Object.values(supported).includes(suffix)) extension = suffix;
+        }
         if (!extension || !file.size || file.size > 52_428_800) {
           status.textContent = "اختار ملفاً بالنوع المناسب وحجمه لا يتجاوز 50 MiB.";
           status.scrollIntoView({block:"nearest"});
@@ -187,10 +202,11 @@ function showCourseAdmin(view,rows) {
         throw error;
       }
       form.reset();
+      form.elements.namedItem("course").value = item.course_id;
       syncFields();
       status.textContent = "تمت إضافة المادة.";
       status.scrollIntoView({block:"nearest"});
-    });
+    }, status);
   };
 }
 

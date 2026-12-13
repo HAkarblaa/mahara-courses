@@ -32,7 +32,7 @@ async function loadAdmin() {
   try { admin = await cloud.rest("rpc/mahara_is_admin",{method:"POST",body:{}}); }
   catch { admin = false; }
   renderQuickMenu();
-  if (["#account","#admin","#course-admin","#course-requests"].includes(location.hash)) render();
+  if (["#account","#admin","#course-admin","#course-requests"].includes(location.hash.split("/")[0])) render();
 }
 async function writeCourse(course, entry) {
   if (!demoMode) {
@@ -44,10 +44,9 @@ async function writeCourse(course, entry) {
   }
   state.enrollments[course] = entry;
 }
-async function action(control, run) {
+async function action(control, run, status = app.querySelector("#cloud-status")) {
   if (control.disabled) return;
   control.disabled = true;
-  const status = app.querySelector("#cloud-status");
   if (status) status.textContent = "";
   try { await run(); }
   catch (error) {
@@ -188,7 +187,7 @@ function render() {
     };
   } else if (page === "account") {
     const profile = state.profile;
-    app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","تعديل بيانات الحساب")}</article><div class="panel"><b>الحالة: ${demoMode ? "تجريبي" : states[profile.status]}</b><p>${escapeHtml(profile.reason)}</p>${admin ? button("admin","إدارة حسابات الطلاب")+button("course-admin","إدارة الدورات") : ""}</div><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
+    app.innerHTML = `${title("حسابي")}<article class="panel profile-card"><img class="avatar" src="avatar.webp" alt=""><div class="grow"><h2>${escapeHtml(profile.name)}</h2><p class="muted"><bdi>${escapeHtml(profile.email || profile.contact)}</bdi></p></div>${button("edit","تعديل بيانات الحساب")}</article><div class="panel"><b>الحالة: ${demoMode ? "تجريبي" : states[profile.status]}</b><p>${escapeHtml(profile.reason)}</p>${admin ? button("admin","إدارة حسابات الطلاب")+button("course-admin","إدارة الدورات")+button("course-admin/materials","إضافة فيديو أو ملف أو صورة") : ""}</div><h2>دوراتي المسجّل بها</h2>${myList()}<div class="actions"></div><a class="panel settings-link" href="#certificates"><h3>الشهادات ‹</h3><p class="muted">عرض الشهادات بعد إكمال الدورات</p></a><a class="panel settings-link" href="#settings"><h3>الإعدادات ‹</h3><p class="muted">إدارة تفضيلات التعلّم والحساب</p></a>`;
   } else {
     const last = [...myCourses()].sort((a,b)=>(enrolled(b).last || 0)-(enrolled(a).last || 0))[0];
     app.innerHTML = `<section class="home-hero"><div><h1>${state.active ? "أهلاً، "+escapeHtml(state.profile.name) : "تعلّم ويّا مهارة"}</h1><p>دورات عملية بالبرامج المكتبية والتصميم، خطوة بخطوة.</p><div class="actions">${button("academy","تصفّح الدورات المنشورة")} ${button(state.active?"mine":"login",state.active?"دوراتي":"تسجيل الدخول","ghost")}</div></div><img src="graduation.webp" alt=""></section>
@@ -245,7 +244,7 @@ function renderQuickMenu() {
     ${item("mine","دوراتي وطلبات الانضمام","play")}
     ${item("schedule","جدول التعلّم","calendar")}
     ${member ? item("settings","الإعدادات","settings") : ""}
-    ${admin && member ? '<h3>لوحة الإدارة</h3>'+item("admin","حسابات الطلاب","user")+item("course-admin","إدارة الدورات","layers")+item("course-requests","طلبات الانضمام","bell") : ""}
+    ${admin && member ? '<h3>لوحة الإدارة</h3>'+item("admin","حسابات الطلاب","user")+item("course-admin","إدارة الدورات","layers")+item("course-admin/materials","إضافة فيديو أو ملف أو صورة","layers")+item("course-requests","طلبات الانضمام","bell") : ""}
     </div>`;
   drawIcons(slot);
 }
@@ -445,3 +444,7 @@ cloud.restore().then(async restored => {
   if (!demoMode) render();
   void loadAdmin();
 }).catch(() => {app.insertAdjacentHTML("afterbegin",'<p class="notice">تعذّر تحميل حسابك. جرّب تسجيل الدخول مرة ثانية.</p>');});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}

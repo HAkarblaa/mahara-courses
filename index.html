@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#f8f8f6"><title>مهارة | منصة التعليم والتطوير</title>
-<link rel="stylesheet" href="style.css"><script src="cloud.js" defer></script><script src="courses.js" defer></script><script src="app.js" defer></script>
+<link rel="stylesheet" href="style.css"><script src="cloud.js" defer></script><script src="courses.js?v=media-1" defer></script><script src="app.js?v=media-1" defer></script>
+  <link rel="apple-touch-icon" href="pwa-192.png">
+  <link rel="stylesheet" href="site-controls.css?v=1">
+  <script src="site-language.js?v=1" defer></script>
+  <script src="site-install.js?v=1"></script>
+  <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
 <header>
@@ -17,6 +22,7 @@
   <div class="drawer-top"><h2 id="drawer-title">القائمة المختصرة</h2><form method="dialog"><button class="menu-toggle" aria-label="إغلاق القائمة" data-icon="close"></button></form></div>
   <div id="quick-menu-content"></div>
 </dialog>
+<div class="site-controls" style="--control-accent:#1646d8"><label for="site-language">اللغة</label><select id="site-language"><option value="ar" lang="ar">العربية</option><option value="en" lang="en">English</option><option value="ckb" lang="ckb">کوردی</option></select><button type="button" id="site-install" hidden>ثبّت دورات</button><p role="status" id="site-install-help" hidden></p></div>
 <main id="app"></main>
 <nav aria-label="التنقل الرئيسي"><a href="#home"><span data-icon="home"></span>الرئيسية</a><a href="#courses"><span data-icon="layers"></span>الدورات</a><a href="#mine"><span data-icon="play"></span>دوراتي</a><a href="#account"><span data-icon="user"></span>حسابي</a></nav>
 </body></html>
